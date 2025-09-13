@@ -1,211 +1,159 @@
 import {
   EmergencyWithdrawn as EmergencyWithdrawnEvent,
-  OwnershipTransferred as OwnershipTransferredEvent,
-  Paused as PausedEvent,
-  RewardRateUpdated as RewardRateUpdatedEvent,
   RewardsClaimed as RewardsClaimedEvent,
   Staked as StakedEvent,
-  StakingInitialized as StakingInitializedEvent,
-  StakingPaused as StakingPausedEvent,
-  StakingUnpaused as StakingUnpausedEvent,
-  TokenRecovered as TokenRecoveredEvent,
-  Unpaused as UnpausedEvent,
-  Withdrawn as WithdrawnEvent
-} from "../generated/StakingContract/StakingContract"
+  Withdrawn as WithdrawnEvent,
+} from "../generated/StakingContract/StakingContract";
 import {
   EmergencyWithdrawn,
-  OwnershipTransferred,
-  Paused,
-  RewardRateUpdated,
   RewardsClaimed,
   Staked,
-  StakingInitialized,
-  StakingPaused,
-  StakingUnpaused,
-  TokenRecovered,
-  Unpaused,
-  Withdrawn
-} from "../generated/schema"
+  Withdrawn,
+  User,
+} from "../generated/schema";
+import { BigInt, Address, Bytes, ethereum } from "@graphprotocol/graph-ts";
 
-export function handleEmergencyWithdrawn(event: EmergencyWithdrawnEvent): void {
-  let entity = new EmergencyWithdrawn(
-    event.transaction.hash.concatI32(event.logIndex.toI32())
-  )
-  entity.user = event.params.user
-  entity.amount = event.params.amount
-  entity.penalty = event.params.penalty
-  entity.timestamp = event.params.timestamp
-  entity.newTotalStaked = event.params.newTotalStaked
-
-  entity.blockNumber = event.block.number
-  entity.blockTimestamp = event.block.timestamp
-  entity.transactionHash = event.transaction.hash
-
-  entity.save()
+// Utility function to load or create a User entity
+function loadOrCreateUser(address: Address): User {
+  let user = User.load(address.toHex());
+  
+  if (user == null) {
+    user = new User(address.toHex());
+    user.address = address;
+    user.totalStaked = BigInt.fromI32(0);
+    user.totalWithdrawn = BigInt.fromI32(0);
+    user.totalRewardsClaimed = BigInt.fromI32(0);
+    user.totalEmergencyWithdrawn = BigInt.fromI32(0);
+    user.stakingCount = BigInt.fromI32(0);
+    user.withdrawalCount = BigInt.fromI32(0);
+    user.rewardsClaimedCount = BigInt.fromI32(0);
+    user.emergencyWithdrawalCount = BigInt.fromI32(0);
+    user.createdAt = BigInt.fromI32(0);
+    user.updatedAt = BigInt.fromI32(0);
+  }
+  
+  return user;
 }
 
-export function handleOwnershipTransferred(
-  event: OwnershipTransferredEvent
-): void {
-  let entity = new OwnershipTransferred(
-    event.transaction.hash.concatI32(event.logIndex.toI32())
-  )
-  entity.previousOwner = event.params.previousOwner
-  entity.newOwner = event.params.newOwner
-
-  entity.blockNumber = event.block.number
-  entity.blockTimestamp = event.block.timestamp
-  entity.transactionHash = event.transaction.hash
-
-  entity.save()
-}
-
-export function handlePaused(event: PausedEvent): void {
-  let entity = new Paused(
-    event.transaction.hash.concatI32(event.logIndex.toI32())
-  )
-  entity.account = event.params.account
-
-  entity.blockNumber = event.block.number
-  entity.blockTimestamp = event.block.timestamp
-  entity.transactionHash = event.transaction.hash
-
-  entity.save()
-}
-
-export function handleRewardRateUpdated(event: RewardRateUpdatedEvent): void {
-  let entity = new RewardRateUpdated(
-    event.transaction.hash.concatI32(event.logIndex.toI32())
-  )
-  entity.oldRate = event.params.oldRate
-  entity.newRate = event.params.newRate
-  entity.timestamp = event.params.timestamp
-  entity.totalStaked = event.params.totalStaked
-
-  entity.blockNumber = event.block.number
-  entity.blockTimestamp = event.block.timestamp
-  entity.transactionHash = event.transaction.hash
-
-  entity.save()
-}
-
-export function handleRewardsClaimed(event: RewardsClaimedEvent): void {
-  let entity = new RewardsClaimed(
-    event.transaction.hash.concatI32(event.logIndex.toI32())
-  )
-  entity.user = event.params.user
-  entity.amount = event.params.amount
-  entity.timestamp = event.params.timestamp
-  entity.newPendingRewards = event.params.newPendingRewards
-  entity.totalStaked = event.params.totalStaked
-
-  entity.blockNumber = event.block.number
-  entity.blockTimestamp = event.block.timestamp
-  entity.transactionHash = event.transaction.hash
-
-  entity.save()
+// Utility function to generate unique ID for events
+function generateEventId(event: ethereum.Event): Bytes {
+  let idString = event.transaction.hash.toHex() + "-" + event.logIndex.toString();
+  return Bytes.fromUTF8(idString) as Bytes;
 }
 
 export function handleStaked(event: StakedEvent): void {
-  let entity = new Staked(
-    event.transaction.hash.concatI32(event.logIndex.toI32())
-  )
-  entity.user = event.params.user
-  entity.amount = event.params.amount
-  entity.timestamp = event.params.timestamp
-  entity.newTotalStaked = event.params.newTotalStaked
-  entity.currentRewardRate = event.params.currentRewardRate
+  if (event.params.user.equals(Address.zero()) || event.params.amount.isZero()) {
+    return;
+  }
 
-  entity.blockNumber = event.block.number
-  entity.blockTimestamp = event.block.timestamp
-  entity.transactionHash = event.transaction.hash
+  // Load or create User entity
+  let user = loadOrCreateUser(event.params.user);
+  
+  // Create Staked entity
+  let staked = new Staked(generateEventId(event));
+  staked.user = user.id; // Assign User entity's ID (string)
+  staked.amount = event.params.amount;
+  staked.timestamp = event.params.timestamp;
+  staked.newTotalStaked = event.params.newTotalStaked;
+  staked.currentRewardRate = event.params.currentRewardRate;
+  staked.blockNumber = event.block.number;
+  staked.transactionHash = event.transaction.hash;
 
-  entity.save()
-}
+  // Update User entity
+  user.totalStaked = user.totalStaked.plus(event.params.amount);
+  user.stakingCount = user.stakingCount.plus(BigInt.fromI32(1));
+  user.updatedAt = event.block.timestamp;
 
-export function handleStakingInitialized(event: StakingInitializedEvent): void {
-  let entity = new StakingInitialized(
-    event.transaction.hash.concatI32(event.logIndex.toI32())
-  )
-  entity.stakingToken = event.params.stakingToken
-  entity.initialRewardRate = event.params.initialRewardRate
-  entity.timestamp = event.params.timestamp
+  if (user.createdAt.equals(BigInt.fromI32(0))) {
+    user.createdAt = event.block.timestamp;
+  }
 
-  entity.blockNumber = event.block.number
-  entity.blockTimestamp = event.block.timestamp
-  entity.transactionHash = event.transaction.hash
-
-  entity.save()
-}
-
-export function handleStakingPaused(event: StakingPausedEvent): void {
-  let entity = new StakingPaused(
-    event.transaction.hash.concatI32(event.logIndex.toI32())
-  )
-  entity.timestamp = event.params.timestamp
-
-  entity.blockNumber = event.block.number
-  entity.blockTimestamp = event.block.timestamp
-  entity.transactionHash = event.transaction.hash
-
-  entity.save()
-}
-
-export function handleStakingUnpaused(event: StakingUnpausedEvent): void {
-  let entity = new StakingUnpaused(
-    event.transaction.hash.concatI32(event.logIndex.toI32())
-  )
-  entity.timestamp = event.params.timestamp
-
-  entity.blockNumber = event.block.number
-  entity.blockTimestamp = event.block.timestamp
-  entity.transactionHash = event.transaction.hash
-
-  entity.save()
-}
-
-export function handleTokenRecovered(event: TokenRecoveredEvent): void {
-  let entity = new TokenRecovered(
-    event.transaction.hash.concatI32(event.logIndex.toI32())
-  )
-  entity.token = event.params.token
-  entity.amount = event.params.amount
-  entity.timestamp = event.params.timestamp
-
-  entity.blockNumber = event.block.number
-  entity.blockTimestamp = event.block.timestamp
-  entity.transactionHash = event.transaction.hash
-
-  entity.save()
-}
-
-export function handleUnpaused(event: UnpausedEvent): void {
-  let entity = new Unpaused(
-    event.transaction.hash.concatI32(event.logIndex.toI32())
-  )
-  entity.account = event.params.account
-
-  entity.blockNumber = event.block.number
-  entity.blockTimestamp = event.block.timestamp
-  entity.transactionHash = event.transaction.hash
-
-  entity.save()
+  // Save entities
+  staked.save();
+  user.save();
 }
 
 export function handleWithdrawn(event: WithdrawnEvent): void {
-  let entity = new Withdrawn(
-    event.transaction.hash.concatI32(event.logIndex.toI32())
-  )
-  entity.user = event.params.user
-  entity.amount = event.params.amount
-  entity.timestamp = event.params.timestamp
-  entity.newTotalStaked = event.params.newTotalStaked
-  entity.currentRewardRate = event.params.currentRewardRate
-  entity.rewardsAccrued = event.params.rewardsAccrued
+  if (event.params.user.equals(Address.zero()) || event.params.amount.isZero()) {
+    return;
+  }
 
-  entity.blockNumber = event.block.number
-  entity.blockTimestamp = event.block.timestamp
-  entity.transactionHash = event.transaction.hash
+  let user = loadOrCreateUser(event.params.user);
+  
+  let withdrawn = new Withdrawn(generateEventId(event));
+  withdrawn.user = user.id; // Assign User entity's ID (string)
+  withdrawn.amount = event.params.amount;
+  withdrawn.timestamp = event.params.timestamp;
+  withdrawn.newTotalStaked = event.params.newTotalStaked;
+  withdrawn.currentRewardRate = event.params.currentRewardRate;
+  withdrawn.rewardsAccrued = event.params.rewardsAccrued;
+  withdrawn.blockNumber = event.block.number;
+  withdrawn.transactionHash = event.transaction.hash;
 
-  entity.save()
+  user.totalWithdrawn = user.totalWithdrawn.plus(event.params.amount);
+  user.withdrawalCount = user.withdrawalCount.plus(BigInt.fromI32(1));
+  user.updatedAt = event.block.timestamp;
+
+  if (user.createdAt.equals(BigInt.fromI32(0))) {
+    user.createdAt = event.block.timestamp;
+  }
+
+  withdrawn.save();
+  user.save();
+}
+
+export function handleRewardsClaimed(event: RewardsClaimedEvent): void {
+  if (event.params.user.equals(Address.zero()) || event.params.amount.isZero()) {
+    return;
+  }
+
+  let user = loadOrCreateUser(event.params.user);
+  
+  let rewardsClaimed = new RewardsClaimed(generateEventId(event));
+  rewardsClaimed.user = user.id; // Assign User entity's ID (string)
+  rewardsClaimed.amount = event.params.amount;
+  rewardsClaimed.timestamp = event.params.timestamp;
+  rewardsClaimed.newPendingRewards = event.params.newPendingRewards;
+  rewardsClaimed.totalStaked = event.params.totalStaked;
+  rewardsClaimed.blockNumber = event.block.number;
+  rewardsClaimed.transactionHash = event.transaction.hash;
+
+  user.totalRewardsClaimed = user.totalRewardsClaimed.plus(event.params.amount);
+  user.rewardsClaimedCount = user.rewardsClaimedCount.plus(BigInt.fromI32(1));
+  user.updatedAt = event.block.timestamp;
+
+  if (user.createdAt.equals(BigInt.fromI32(0))) {
+    user.createdAt = event.block.timestamp;
+  }
+
+  rewardsClaimed.save();
+  user.save();
+}
+
+export function handleEmergencyWithdrawn(event: EmergencyWithdrawnEvent): void {
+  if (event.params.user.equals(Address.zero()) || event.params.amount.isZero()) {
+    return;
+  }
+
+  let user = loadOrCreateUser(event.params.user);
+  
+  let emergencyWithdrawn = new EmergencyWithdrawn(generateEventId(event));
+  emergencyWithdrawn.user = user.id; // Assign User entity's ID (string)
+  emergencyWithdrawn.amount = event.params.amount;
+  emergencyWithdrawn.penalty = event.params.penalty;
+  emergencyWithdrawn.timestamp = event.params.timestamp;
+  emergencyWithdrawn.newTotalStaked = event.params.newTotalStaked;
+  emergencyWithdrawn.blockNumber = event.block.number;
+  emergencyWithdrawn.transactionHash = event.transaction.hash;
+
+  user.totalEmergencyWithdrawn = user.totalEmergencyWithdrawn.plus(event.params.amount);
+  user.emergencyWithdrawalCount = user.emergencyWithdrawalCount.plus(BigInt.fromI32(1));
+  user.updatedAt = event.block.timestamp;
+
+  if (user.createdAt.equals(BigInt.fromI32(0))) {
+    user.createdAt = event.block.timestamp;
+  }
+
+  emergencyWithdrawn.save();
+  user.save();
 }
