@@ -1,0 +1,8 @@
+{
+  "sepolia": {
+    "StakingContract": {
+      "address": "0xB99AaaB0bDa1279CDB26ADBB347625fe3832BEBA",
+      "startBlock": 9164246
+    }
+  }
+}
